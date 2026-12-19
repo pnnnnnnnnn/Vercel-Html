@@ -1,9 +1,9 @@
 const crypto = require('crypto');
 
 // 綠界測試帳號設定
-const MerchantID = '3002607';
-const HashKey = 'pwFHCqoQZGmho4w6';
-const HashIV = 'EkRm7iFT261dpevs';
+const MerchantID = process.env.MERCHANT_ID;
+const HashKey = process.env.HASH_KEY;
+const HashIV = process.env.HASH_IV;
 
 function generateCheckMacValue(params, key, iv) {
     const sortedKeys = Object.keys(params).sort();

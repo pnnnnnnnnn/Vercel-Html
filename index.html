@@ -159,6 +159,35 @@
             </div>
         </div>
     </div>
+
+    <!-- ✨ 新增：右下角 AI 購物小幫手 -->
+    <div id="ai-chat-widget">
+        <!-- 1. 收合時的懸浮按鈕 -->
+        <button id="ai-chat-toggle-btn" onclick="toggleAIChat()">
+            💬 AI 客服
+        </button>
+
+        <!-- 2. 點開後的聊天方格視窗（預設隱藏） -->
+        <div id="ai-chat-box" style="display: none;">
+            <div class="ai-chat-header">
+                <span>🤖 智能購物小幫手</span>
+                <button onclick="toggleAIChat()" class="ai-close-btn">&times;</button>
+            </div>
+            
+            <div id="ai-chat-messages" class="ai-chat-messages">
+                <div class="ai-msg bot">
+                    您好！歡迎來到我的購物商城 👋<br>
+                    想找男裝上衣、防風外套，還是想了解全館 88 折優惠，都可以問我喔！
+                </div>
+            </div>
+
+            <div class="ai-chat-input-area">
+                <input type="text" id="ai-user-input" placeholder="輸入問題，例如：推薦外套..." onkeypress="handleAIKeyPress(event)">
+                <button onclick="sendAIMessage()" id="ai-send-btn">送出</button>
+            </div>
+        </div>
+    </div>
+    
 </body>
 
 </html>

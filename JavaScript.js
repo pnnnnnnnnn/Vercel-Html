@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
 // 1. 定義 API 基礎路徑
 const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 const API_BASE = isLocal ? 'http://localhost:3000' : ''; // 雲端用相對路徑
@@ -12,6 +13,7 @@ let db, auth;
 let isLoginMode = true;
 let cart = [];
 let authModal;
+window.storeProducts = []; // 【改動 1】新增全域變數，專門存放從 Firebase 讀出來的真實商品
 
 const colorMap = {
     "曜石黑": "black", "極致灰": "gray", "軍綠色": "green",
@@ -72,9 +74,6 @@ baseTemplates.forEach((template) => {
             originalPrice: isSale ? Math.floor(template.price * 1.4) : null,
             categories: ["全部", ...template.cats],
             image: `images/${template.id}/${template.id}-${colorMap[color]}.png`,
-
-            // --- 這裡就是你要加的改動 ---
-            // 結合當前的「顏色」與該模板的「簡介」
             description: `這款【${color}】${template.name}，${template.desc}`
         });
     });
@@ -95,11 +94,9 @@ window.closeAuthModal = () => {
 // 2. 初始化 App
 // ==========================================
 async function startApp() {
-    // 1. 自動判斷目前環境：是本地開發還是 Vercel 雲端
     const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    // 本地端指向 3000 埠，雲端則使用相對路徑（Vercel 會自動處理 /api）
     const API_BASE = isLocal ? 'http://localhost:3000' : '';
-    authModal = document.getElementById('authModal'); // <--- 加入這一行
+    authModal = document.getElementById('authModal');
 
     const loginBtn = document.querySelector(".login-register-btn");
     const logoutBtn = document.getElementById("logoutBtn");
@@ -108,7 +105,6 @@ async function startApp() {
     filterCategory('全部');
 
     try {
-        // 使用自動判斷後的 API_BASE
         const res = await fetch(`${API_BASE}/api/config`);
         if (!res.ok) throw new Error("API 配置讀取失敗");
         
@@ -116,6 +112,24 @@ async function startApp() {
         const app = initializeApp(config);
         db = getFirestore(app);
         auth = getAuth(app);
+
+        // 【改動 2】直接從 Firebase Firestore 讀取真實的 products 集合給 AI 使用
+        try {
+            const productSnap = await getDocs(collection(db, "products"));
+            window.storeProducts = [];
+            productSnap.forEach((doc) => {
+                const data = doc.data();
+                window.storeProducts.push({
+                    name: data.name,
+                    price: data.price,
+                    categories: (data.categories || []).filter(c => c !== "全部"),
+                    desc: data.description || ""
+                });
+            });
+            console.log(`✅ 已從 Firebase 載入 ${window.storeProducts.length} 筆商品供 AI 參考`);
+        } catch (prodErr) {
+            console.error("讀取 Firebase products 失敗:", prodErr);
+        }
 
         onAuthStateChanged(auth, async (user) => {
             if (user) {
@@ -213,7 +227,6 @@ window.filterCategory = (targetName) => {
     });
 };
 
-// 卡片翻轉：點擊詳情/返回切換；翻回正面時短暫加 no-hover
 window.toggleCardFlip = (btn) => {
     const card = btn.closest('.product-card-flip');
     if (!card) return;
@@ -307,9 +320,6 @@ window.removeFromCart = (index) => { cart.splice(index, 1); updateCartUI(); };
 window.openCart = () => { document.getElementById('cart-modal').style.display = 'block'; };
 window.closeCart = () => { document.getElementById('cart-modal').style.display = 'none'; };
 
-
-
-
 // ==========================================
 // 5. 會員與購買紀錄
 // ==========================================
@@ -317,7 +327,6 @@ function updateAuthUI(name, gender) {
     const loginBtn = document.querySelector(".login-register-btn");
     if (loginBtn) {
         loginBtn.innerHTML = `<span class="user-welcome">您好，${name}${gender}</span>`;
-        // 如果你想讓使用者點擊名字可以看個人資料，就不要設 none
         loginBtn.style.pointerEvents = "none";
     }
     const logoutBtn = document.getElementById("logoutBtn");
@@ -339,10 +348,7 @@ document.getElementById('authForm').onsubmit = async (e) => {
     
     try {
         if (isLoginMode) {
-            // 執行登入
             await signInWithEmailAndPassword(auth, email, password);
-            
-            // 成功後跳轉通知
             await Swal.fire({
                 icon: 'success',
                 title: '登入成功',
@@ -351,7 +357,6 @@ document.getElementById('authForm').onsubmit = async (e) => {
                 showConfirmButton: false
             });
         } else {
-            // 執行註冊
             const name = document.getElementById("userName").value;
             const gender = document.getElementById("userGender").value;
             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
@@ -364,13 +369,9 @@ document.getElementById('authForm').onsubmit = async (e) => {
                 showConfirmButton: false
             });
         }
-        
-        // 成功後關閉彈窗 (使用我們定義好的安全函式)
         window.closeAuthModal();
-        
     } catch (error) {
         console.error("驗證過程出錯:", error);
-        // 這邊才是真正的失敗通知
         Swal.fire({
             icon: 'error',
             title: '驗證失敗',
@@ -417,7 +418,6 @@ window.showOrderHistory = async () => {
 // 6. 結帳與其他
 // ==========================================
 window.checkout = async () => {
-    // 1. 環境判斷：自動切換本地與雲端路徑
     const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const API_BASE = isLocal ? 'http://localhost:3000' : '';
 
@@ -448,7 +448,6 @@ window.checkout = async () => {
         try {
             Swal.showLoading();
             
-            // 2. 先存檔到 Firebase (雲端資料庫)
             await addDoc(collection(db, "orders"), {
                 userId: auth.currentUser.uid,
                 items: cart.map(i => ({ name: i.name, price: i.price, quantity: i.quantity })),
@@ -457,13 +456,12 @@ window.checkout = async () => {
                 status: "待付款"
             });
 
-            // 3. 呼叫金流 API (加上 API_BASE)
             const res = await fetch(`${API_BASE}/api/checkout`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
                     amount: disc.finalPrice,
-                    itemName: "SHOP LOGO 商品組合" // 傳送商品名稱給金流
+                    itemName: "SHOP LOGO 商品組合"
                 })
             });
 
@@ -471,9 +469,8 @@ window.checkout = async () => {
 
             const data = await res.json();
             
-            // 4. 建立隱藏表單並自動提交至金流平台 (ECPay/NewebPay)
             const div = document.createElement('div');
-            div.style.display = 'none'; // 隱藏表單
+            div.style.display = 'none';
             div.innerHTML = data.html;
             document.body.appendChild(div);
             div.querySelector('form').submit();
@@ -485,14 +482,14 @@ window.checkout = async () => {
     }
 };
 
-
 // 關於我們
 window.openAboutModal = () => {
     Swal.fire({
         title: '關於 SHOP LOGO',
         html: `
             <div style="text-align: left; line-height: 1.8;">
-                <img src="Logo/Logo.png" alt="logo" class="logo-img" style="display: block; margin: 0 auto; width: 150px; height: auto;">                <p><strong>穿出城市的新節奏</strong></p>
+                <img src="Logo/Logo.png" alt="logo" class="logo-img" style="display: block; margin: 0 auto; width: 150px; height: auto;">
+                <p><strong>穿出城市的新節奏</strong></p>
                 <p>我們專注於提供<strong>重磅大學T</strong>與<strong>機能防風外套</strong>，將高品質面料與現代剪裁結合。</p>
                 <hr>
                 <p>✅ 7天鑑賞期，購物最安心</p>
@@ -505,7 +502,6 @@ window.openAboutModal = () => {
     });
 };
 
-// 修正 5：在所有 window 事件監聽中加入安全檢查
 window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         if (typeof closeCart === 'function') closeCart();
@@ -514,28 +510,21 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
-// 統一使用一個函式來處理，HTML 中的 onclick="toggleMenu()" 會呼叫這裡
 window.toggleMenu = (e) => {
-    // 如果是從事件觸發，防止冒泡（避免點擊事件傳到 document 導致選單關閉）
     if (e) e.stopPropagation();
-
-    // 建議使用 querySelector 比較保險，對應你的 HTML 結構
     const navLinks = document.querySelector('.nav-links');
     const menuToggle = document.querySelector('.menu-toggle');
 
     if (navLinks && menuToggle) {
         navLinks.classList.toggle('active');
         menuToggle.classList.toggle('active');
-        console.log("選單狀態:", navLinks.classList.contains('active'));
     }
 };
 
-// 處理點擊選單外部關閉選單
 document.addEventListener('click', (e) => {
     const navLinks = document.querySelector('.nav-links');
     const menuToggle = document.querySelector('.menu-toggle');
 
-    // 如果點擊的地方不是選單本身，也不是漢堡按鈕，就關閉
     if (navLinks && navLinks.classList.contains('active')) {
         if (!navLinks.contains(e.target) && !menuToggle.contains(e.target)) {
             navLinks.classList.remove('active');
@@ -544,8 +533,6 @@ document.addEventListener('click', (e) => {
     }
 });
 
-// 修正：表單切換按鈕的事件綁定
-// 由於這個按鈕在 HTML 裡沒寫 onclick，我們要在 JS 裡確保抓得到它
 document.addEventListener('DOMContentLoaded', () => {
     const switchBtn = document.getElementById("switchModeBtn");
     if (switchBtn) {
@@ -558,5 +545,69 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 });
+
+// ================= AI 聊天室前端互動控制 =================
+window.toggleAIChat = function () {
+    const chatBox = document.getElementById("ai-chat-box");
+    if (chatBox.style.display === "none" || chatBox.style.display === "") {
+        chatBox.style.display = "flex";
+    } else {
+        chatBox.style.display = "none";
+    }
+};
+
+window.handleAIKeyPress = function (event) {
+    if (event.key === "Enter") {
+        window.sendAIMessage();
+    }
+};
+
+window.sendAIMessage = async function () {
+    const input = document.getElementById("ai-user-input");
+    const messagesBox = document.getElementById("ai-chat-messages");
+    const sendBtn = document.getElementById("ai-send-btn");
+    const text = input.value.trim();
+    if (!text) return;
+
+    // 1. 顯示使用者的訊息
+    const userDiv = document.createElement("div");
+    userDiv.className = "ai-msg user";
+    userDiv.textContent = text;
+    messagesBox.appendChild(userDiv);
+    input.value = "";
+    messagesBox.scrollTop = messagesBox.scrollHeight;
+
+    // 2. 顯示「思考中...」並鎖定按鈕
+    const loadingDiv = document.createElement("div");
+    loadingDiv.className = "ai-msg bot";
+    loadingDiv.textContent = "思考中...";
+    messagesBox.appendChild(loadingDiv);
+    messagesBox.scrollTop = messagesBox.scrollHeight;
+    sendBtn.disabled = true;
+
+    try {
+        // 3. 【改動 3】呼叫 Cloud Run 後端，改傳從 Firebase 資料庫抓到的 window.storeProducts
+        const res = await fetch("https://shopping-ai-210900263780.asia-east1.run.app", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                message: text,
+                products: window.storeProducts || []
+            })
+        });
+        const data = await res.json();
+
+        if (res.ok && data.reply) {
+            loadingDiv.textContent = data.reply;
+        } else {
+            loadingDiv.textContent = "⚠️ " + (data.error || "連線發生錯誤，請稍後再試。");
+        }
+    } catch (err) {
+        loadingDiv.textContent = "⚠️ 無法連線到 Cloud Run 伺服器，請稍後再試。";
+    } finally {
+        sendBtn.disabled = false;
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+    }
+};
 
 startApp();
