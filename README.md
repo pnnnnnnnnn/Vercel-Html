@@ -1,3 +1,5 @@
+AI網頁: https://shopping-ai-five.vercel.app
+
 整合會員系統、購物車邏輯與第三方支付功能的完整全端電商網站。
 
 ## 🚀 核心功能
